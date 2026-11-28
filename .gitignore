@@ -1,0 +1,14 @@
+# build output
+BouncingBall.exe
+*.exe
+*.pdb
+*.ilk
+bin/
+obj/
+.vs/
+
+# OS / editor
+Thumbs.db
+desktop.ini
+*.user
+*.suo
