@@ -12,3 +12,6 @@ Thumbs.db
 desktop.ini
 *.user
 *.suo
+
+# local build log
+build-aot.log

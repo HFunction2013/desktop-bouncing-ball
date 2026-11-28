@@ -2,11 +2,12 @@
 
 一个 Windows 桌面悬浮球：受重力下落，和**真实窗口的边框**以及**窗口内部的控件**碰撞；用鼠标拖着窗口撞它时，按**动量守恒**把速度传给它；你也可以把球**拖进窗口内部**，让它跟按钮、工具栏、输入框这些 HWND 之间弹跳。
 
-A top-most desktop ball written in C# (WinForms + Win32 P/Invoke). It falls under gravity, bounces off the non-client frame of *every* visible window and off the HWNDs inside those windows, and resolves collisions with real windows using momentum conservation (so dragging a window into it knocks it away).
+C# 写的纯 Win32 程序（只有 P/Invoke，没有 WinForms / WPF / System.Drawing），用 **Native AOT** 发布：单个 **2.6 MB** 的 exe，目标机器**不需要安装 .NET 运行时**，也没有任何附带 DLL。
 
 <p align="left">
-  <img alt="platform" src="https://img.shields.io/badge/platform-Windows%207%2B-0078D6">
-  <img alt="csharp" src="https://img.shields.io/badge/C%23-.NET%20Framework%204.x-239120">
+  <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6">
+  <img alt="csharp" src="https://img.shields.io/badge/C%23-Native%20AOT-239120">
+  <img alt="size" src="https://img.shields.io/badge/size-2.6%20MB-success">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
 </p>
 
@@ -15,14 +16,14 @@ A top-most desktop ball written in C# (WinForms + Win32 P/Invoke). It falls unde
 - **真·窗口碰撞**：每帧 `EnumWindows` + `EnumChildWindows`，任何可见 HWND 都参与碰撞，包括最大化的浏览器、资源管理器、对话框上的按钮、工具栏、地址栏。
 - **空心盒子模型**：窗口的非客户区（标题栏 + 左右下边框）是**不可穿透**的墙，客户区是开放内部——所以球能待在窗口里，跟内壁和窗口内的控件碰撞。
 - **动量守恒**：每个 HWND 都被逐帧测速（矩形中心位移 + 时间加权平滑）。接触时按两体碰撞求解，窗口质量比可调；拖窗口撞球，球被打飞，窗口几乎不掉速。
-- **逐像素 alpha 的悬浮窗**：`UpdateLayeredWindow` + `WS_EX_LAYERED | TOOLWINDOW | TOPMOST | NOACTIVATE`，边缘抗锯齿、不抢焦点、球外透明区域鼠标直接点穿。
+- **逐像素 alpha 的悬浮窗**：`UpdateLayeredWindow` + `WS_EX_LAYERED | TOOLWINDOW | TOPMOST | NOACTIVATE`，球体是代码逐像素算出来的（球面光照 + 高光 + 边缘光 + 投影），边缘抗锯齿、不抢焦点、球外透明区域鼠标直接点穿。
 - **拖动即暂停物理**：拖动时冻结物理、松手按最近 100 ms 的鼠标速度给初速度。
 - **托盘图标 + 托盘菜单**：暂停/继续、重力设置、重置位置、关于、退出；参数持久化到 `%APPDATA%\FloatingBall\settings.ini`。
-- **自愈**：球跑出屏幕会被拉回；每秒重声明 TOPMOST 防止被任务栏盖住；异常写日志而不是静默退出。
+- **自愈**：球跑出屏幕会被拉回；每秒重声明 TOPMOST 防止被任务栏盖住；异常写日志而不是静默退出；单实例互斥，重复启动只弹提示。
 
 ## 运行
 
-从 [Releases](https://github.com/HFunction2013/desktop-bouncing-ball/releases) 下载 `BouncingBall.exe`，双击即可（.NET Framework 4.x 单文件，Windows 7 以上无需额外安装运行时）。托盘区出现蓝色小球图标。
+从 [Releases](https://github.com/HFunction2013/desktop-bouncing-ball/releases) 下载 `BouncingBall.exe`，双击即可。单文件、自包含，**不需要 .NET Framework / .NET 运行时 / VC++ 运行库**（只依赖系统自带的 UCRT，Windows 10/11 都有）。托盘区出现蓝色小球图标。
 
 - **左键拖球**：位置跟随鼠标，拖动期间不跑物理；松手会按拖动末速抛出去。
 - **进窗口**：只能在拖动状态下把球放进窗口客户区，松手后它就在窗口里面弹；想拿出来再拖一次。边框（含标题栏上边缘）不可击穿。
@@ -55,19 +56,28 @@ solidChildArea=500000  # 子 HWND 面积超过这个（px²）就当背景板，
 
 ## 构建
 
-不需要 .NET SDK / 不需要联网还原包，用系统自带的 .NET Framework 编译器：
+**运行**不需要运行时；**构建**需要工具链（只在编译机上）：
+
+- .NET SDK 8.0+
+- Visual Studio 的 **Desktop development with C++** 工作负载（Native AOT 要 MSVC 的 `link.exe`）
 
 ```powershell
 ./build.ps1
 ```
 
-或手动：
+`build.ps1` 会自动用 `vswhere` 找到 MSVC 与 Windows SDK，设置好 `VCToolsInstallDir` / `WindowsSdkDir`，再执行 `dotnet publish`，产物是：
+
+```
+bin\Release\net8.0-windows\win-x64\publish\BouncingBall.exe   ~2.6 MB，单文件
+```
+
+手动等价命令：
 
 ```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:anycpu `
-  /out:BouncingBall.exe /win32manifest:app.manifest `
-  /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll BouncingBall.cs
+dotnet publish -c Release -r win-x64
 ```
+
+想验证它真的不依赖运行时：`link /dump /imports BouncingBall.exe` 里只有 `KERNEL32/USER32/GDI32/ADVAPI32/SHELL32/DWMAPI/WINMM` 和 UCRT 的 api-set，没有任何 `coreclr.dll` / `hostfxr.dll`。
 
 ## 诊断
 
@@ -78,8 +88,8 @@ solidChildArea=500000  # 子 HWND 面积超过这个（px²）就当背景板，
 - 2D 近似：边框当有厚度的墙，客户区当开放内部。**无边框窗口**（客户区 = 外框）没有墙，球会直接穿过。
 - 边框完全不可穿透，所以球进窗口只能靠拖；桌面被最大化窗口铺满时，球只能在这一个窗口的盒子里活动。
 - 窗口速度靠矩形中心位移估算，**拉伸**窗口会产生虚假速度，可能把球莫名推一下（>3000 px/s 的跳变已被过滤）。
-- 每帧枚举所有可见顶层窗口 + 附近窗口的全部子 HWND，通常每帧几毫秒；若开着大量子 HWND 的程序可把 `Timer.Interval` 调到 12~16 ms。
-- 同时开多个实例 = 多个球，会互相干扰。
+- 每帧枚举所有可见顶层窗口 + 附近窗口的全部子 HWND，通常每帧几毫秒；若开着大量子 HWND 的程序可把 `SetTimer` 的间隔从 8 ms 调到 12~16 ms。
+- 托盘菜单弹出前用 `SetForegroundWindow` 兜底；`WS_EX_NOACTIVATE` 窗口偶尔会让菜单点外部不自动消失，再点托盘即可。
 
 ## License
 
