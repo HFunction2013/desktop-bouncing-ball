@@ -324,6 +324,7 @@ namespace FloatingBall
         private const uint WM_LBUTTONDOWN = 0x0201;
         private const uint WM_LBUTTONUP = 0x0202;
         private const uint WM_MOUSEMOVE = 0x0200;
+        private const uint WM_CAPTURECHANGED = 0x0215;
         private const uint WM_MOUSEACTIVATE = 0x0021;
         private const uint WM_TIMER = 0x0113;
         private const uint WM_DESTROY = 0x0002;
@@ -333,6 +334,7 @@ namespace FloatingBall
         private const uint WM_TRAY = WM_APP + 1;
 
         private const int HTTRANSPARENT = -1;
+        private const int HTCLIENT = 1;      // NOT 0: 0 is HTNOWHERE, which swallows the click entirely
         private const int MA_NOACTIVATE = 3;
 
         private const int SW_SHOWNOACTIVATE = 4;
@@ -578,7 +580,7 @@ namespace FloatingBall
                             double dx = p.X - (_radius + Pad);
                             double dy = p.Y - (_radius + Pad);
                             if (dx * dx + dy * dy > (double)_radius * _radius) return (IntPtr)HTTRANSPARENT;
-                            return IntPtr.Zero;   // HTCLIENT
+                            return (IntPtr)HTCLIENT;
                         }
 
                     case WM_MOUSEACTIVATE:
@@ -594,6 +596,14 @@ namespace FloatingBall
 
                     case WM_LBUTTONUP:
                         if (_dragging) OnMouseUp();
+                        return IntPtr.Zero;
+
+                    case WM_CAPTURECHANGED:
+                        if (_dragging)
+                        {
+                            Log.Write("CAPTURE LOST while dragging");
+                            OnMouseUp();
+                        }
                         return IntPtr.Zero;
 
                     case WM_TIMER:
