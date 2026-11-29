@@ -42,13 +42,15 @@ C# 写的纯 Win32 程序（只有 P/Invoke，没有 WinForms / WPF / System.Dra
 
 ## 参数
 
-托盘只暴露重力；其余参数在配置文件中（`%APPDATA%\FloatingBall\settings.ini`，改完重启生效）：
+托盘只暴露重力；其余参数在配置文件中（`%APPDATA%\FloatingBall\settings.ini`）。**改完保存即生效**——程序每 0.25 秒检查文件是否变化，`radius` 变了会重建球体贴图，不需要重启。
+
+程序只在自己需要写的时候（托盘改重力）重写 `gravity` 这一行，注释和其他手改的值不会被覆盖。
 
 ```ini
 gravity=980            # 重力加速度，屏幕像素/秒²（980 ≈ 100px=1m 时 9.8 m/s²）
-radius=24              # 球半径，像素
-restitution=0.72       # 球对窗口边框/控件的弹性
-windowMassRatio=200    # 窗口质量 / 球质量（越大，撞球时窗口越"不受影响"）
+radius=24              # 球半径，像素（8~200，改大后窗口会跟着变大）
+restitution=0.72       # 球对窗口边框/控件的弹性（0~1）
+windowMassRatio=200    # 窗口质量 / 球质量，越小窗口越容易被球"顶开"（1 = 等质量）
 solidChildArea=500000  # 子 HWND 面积超过这个（px²）就当背景板，不参与碰撞
 ```
 

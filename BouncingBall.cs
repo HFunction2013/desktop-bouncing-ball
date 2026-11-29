@@ -252,6 +252,8 @@ namespace FloatingBall
 
     internal static class SettingsStore
     {
+        private static string _stamp;   // file identity at the last Load(), used to detect hand edits
+
         public static string FilePath
         {
             get
@@ -262,8 +264,19 @@ namespace FloatingBall
             }
         }
 
+        private static string CurrentStamp()
+        {
+            try
+            {
+                FileInfo fi = new FileInfo(FilePath);
+                return fi.Exists ? (fi.LastWriteTimeUtc.Ticks.ToString() + ":" + fi.Length.ToString()) : "";
+            }
+            catch { return ""; }
+        }
+
         public static Dictionary<string, double> Load()
         {
+            _stamp = CurrentStamp();
             Dictionary<string, double> map = new Dictionary<string, double>();
             try
             {
@@ -271,6 +284,7 @@ namespace FloatingBall
                 {
                     foreach (string line in File.ReadAllLines(FilePath))
                     {
+                        if (line.TrimStart().StartsWith("#", StringComparison.Ordinal)) continue;
                         int eq = line.IndexOf('=');
                         if (eq <= 0) continue;
                         string key = line.Substring(0, eq).Trim();
@@ -284,27 +298,69 @@ namespace FloatingBall
             return map;
         }
 
-        public static void Save(double gravity, double radius, double restitution,
-                                double windowMassRatio, double solidChildArea)
+        /// <summary>True when settings.ini changed on disk since the last Load().</summary>
+        public static bool PollChanged()
+        {
+            return CurrentStamp() != _stamp;
+        }
+
+        /// <summary>
+        /// Rewrite a single key in place. Comments and any other hand-edited keys are left alone,
+        /// so the program never clobbers values it does not own.
+        /// </summary>
+        public static void SaveKey(string key, double value)
         {
             try
             {
-                File.WriteAllText(FilePath,
-                    "# DesktopBouncingBall settings\r\n" +
-                    "# gravity: screen pixels per second^2 (980 ~ 9.8 m/s^2 when 100 px = 1 m)\r\n" +
-                    "gravity=" + gravity.ToString("0.###", CultureInfo.InvariantCulture) + "\r\n" +
-                    "# radius: ball radius in screen pixels\r\n" +
-                    "radius=" + radius.ToString("0.###", CultureInfo.InvariantCulture) + "\r\n" +
-                    "# restitution: bounciness of the ball against window frames / controls, 0..1\r\n" +
-                    "restitution=" + restitution.ToString("0.###", CultureInfo.InvariantCulture) + "\r\n" +
-                    "# windowMassRatio: window mass / ball mass, used by the momentum-conserving\r\n" +
-                    "# collision. Larger = windows barely slow down when they hit the ball.\r\n" +
-                    "windowMassRatio=" + windowMassRatio.ToString("0.###", CultureInfo.InvariantCulture) + "\r\n" +
-                    "# solidChildArea: child HWNDs (buttons, toolbars, edit boxes) larger than this area\r\n" +
-                    "# in px^2 are treated as background canvas and not as solid bumps\r\n" +
-                    "solidChildArea=" + solidChildArea.ToString("0.###", CultureInfo.InvariantCulture) + "\r\n");
+                List<string> lines = File.Exists(FilePath)
+                    ? new List<string>(File.ReadAllLines(FilePath))
+                    : new List<string>(TemplateLines());
+
+                bool replaced = false;
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    string line = lines[i];
+                    if (line.TrimStart().StartsWith("#", StringComparison.Ordinal)) continue;
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    if (string.Equals(line.Substring(0, eq).Trim(), key, StringComparison.OrdinalIgnoreCase))
+                    {
+                        lines[i] = key + "=" + Format(value);
+                        replaced = true;
+                        break;
+                    }
+                }
+                if (!replaced) lines.Add(key + "=" + Format(value));
+
+                File.WriteAllLines(FilePath, lines.ToArray(), new UTF8Encoding(false));
+                _stamp = CurrentStamp();
             }
             catch { }
+        }
+
+        private static string Format(double value)
+        {
+            return value.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        private static string[] TemplateLines()
+        {
+            return new string[]
+            {
+                "# DesktopBouncingBall settings",
+                "# gravity: screen pixels per second^2 (980 ~ 9.8 m/s^2 when 100 px = 1 m)",
+                "gravity=980",
+                "# radius: ball radius in screen pixels",
+                "radius=24",
+                "# restitution: bounciness of the ball against window frames / controls, 0..1",
+                "restitution=0.72",
+                "# windowMassRatio: window mass / ball mass, used by the momentum-conserving",
+                "# collision. Larger = windows barely slow down when they hit the ball.",
+                "windowMassRatio=200",
+                "# solidChildArea: child HWNDs (buttons, toolbars, edit boxes) larger than this area",
+                "# in px^2 are treated as background canvas and not as solid bumps",
+                "solidChildArea=500000"
+            };
         }
     }
 
@@ -444,12 +500,7 @@ namespace FloatingBall
                 return false;
             }
 
-            Dictionary<string, double> cfg = SettingsStore.Load();
-            if (cfg.ContainsKey("gravity")) _gravity = Clamp(cfg["gravity"], 1.0, 50000.0);
-            if (cfg.ContainsKey("radius")) _radius = (int)Clamp(cfg["radius"], 8.0, 200.0);
-            if (cfg.ContainsKey("restitution")) _restitution = Clamp(cfg["restitution"], 0.0, 1.0);
-            if (cfg.ContainsKey("windowMassRatio")) _windowMassRatio = Clamp(cfg["windowMassRatio"], 1.0, 100000.0);
-            if (cfg.ContainsKey("solidChildArea")) _solidChildArea = Clamp(cfg["solidChildArea"], 0.0, 100000000.0);
+            ApplySettings(SettingsStore.Load(), false);
 
             _wndProc = WndProc;
             Native.WNDCLASSEX wc = new Native.WNDCLASSEX();
@@ -506,6 +557,32 @@ namespace FloatingBall
             return true;
         }
 
+        /// <summary>
+        /// Apply values from settings.ini. Called at start-up and again whenever the file changes on
+        /// disk, so hand-editing settings.ini takes effect without restarting.
+        /// </summary>
+        private static void ApplySettings(Dictionary<string, double> cfg, bool allowRebuild)
+        {
+            bool radiusChanged = false;
+
+            if (cfg.ContainsKey("radius"))
+            {
+                int r = (int)Clamp(cfg["radius"], 8.0, 200.0);
+                if (r != _radius) { _radius = r; radiusChanged = true; }
+            }
+            if (cfg.ContainsKey("gravity")) _gravity = Clamp(cfg["gravity"], 1.0, 50000.0);
+            if (cfg.ContainsKey("restitution")) _restitution = Clamp(cfg["restitution"], 0.0, 1.0);
+            if (cfg.ContainsKey("windowMassRatio")) _windowMassRatio = Clamp(cfg["windowMassRatio"], 1.0, 100000.0);
+            if (cfg.ContainsKey("solidChildArea")) _solidChildArea = Clamp(cfg["solidChildArea"], 0.0, 100000000.0);
+
+            if (allowRebuild && radiusChanged && _hwnd != IntPtr.Zero)
+            {
+                BuildSurface();
+                ApplyWindow();
+                Log.Write("RADIUS CHANGED -> " + _radius + " px, surface rebuilt");
+            }
+        }
+
         /// <summary>Orderly teardown; safe to call twice (WM_DESTROY does it while the window still exists).</summary>
         public static void Shutdown()
         {
@@ -520,7 +597,6 @@ namespace FloatingBall
             Native.KillTimer(_hwnd, (IntPtr)1);
             Native.timeEndPeriod(1);
             InitTray_Destroy();
-            SettingsStore.Save(_gravity, _radius, _restitution, _windowMassRatio, _solidChildArea);
         }
 
         private static void ReleaseGraphics()
@@ -935,7 +1011,7 @@ namespace FloatingBall
             if (GravityDialog.Show(_hwnd, _gravity, out value))
             {
                 _gravity = value;
-                SettingsStore.Save(_gravity, _radius, _restitution, _windowMassRatio, _solidChildArea);
+                SettingsStore.SaveKey("gravity", _gravity);
                 Log.Write("GRAVITY SET TO " + _gravity);
             }
         }
@@ -1044,6 +1120,15 @@ namespace FloatingBall
                 CheckBallOnScreen();
 
                 _tickCount++;
+
+                if (_tickCount % 30 == 0 && SettingsStore.PollChanged())
+                {
+                    Dictionary<string, double> cfg = SettingsStore.Load();
+                    ApplySettings(cfg, true);
+                    Log.Write("SETTINGS RELOADED g=" + _gravity + " radius=" + _radius
+                        + " e=" + _restitution + " mRatio=" + _windowMassRatio + " childArea=" + _solidChildArea);
+                }
+
                 if (_tickCount % 60 == 0) Log.Write("TICK " + DescribeState());
             }
             catch (Exception ex)
