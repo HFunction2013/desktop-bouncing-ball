@@ -19,6 +19,7 @@ C# 写的纯 Win32 程序（只有 P/Invoke，没有 WinForms / WPF / System.Dra
 - **逐像素 alpha 的悬浮窗**：`UpdateLayeredWindow` + `WS_EX_LAYERED | TOOLWINDOW | TOPMOST | NOACTIVATE`，球体是代码逐像素算出来的（球面光照 + 高光 + 边缘光 + 投影），边缘抗锯齿、不抢焦点、球外透明区域鼠标直接点穿。
 - **拖动即暂停物理**：拖动时冻结物理、松手按最近 100 ms 的鼠标速度给初速度。
 - **托盘图标 + 托盘菜单**：暂停/继续、重力设置、重置位置、关于、退出；参数存在 `settings.ini`（支持**便携模式**）。
+- **自带应用图标**：`ball.ico`（16~256 多尺寸）编进 exe，资源管理器 / 任务栏 / 对话框里看到的就是那个蓝色小球，和托盘图标是同一套着色代码画出来的。
 - **自愈**：球跑出屏幕会被拉回；每秒重声明 TOPMOST 防止被任务栏盖住；异常写日志而不是静默退出；单实例互斥，重复启动只弹提示。
 
 ## 运行
@@ -86,6 +87,12 @@ bin\Release\net8.0-windows\win-x64\publish\BouncingBall.exe   ~2.6 MB，单文�
 
 ```powershell
 dotnet publish -c Release -r win-x64
+```
+
+图标 `ball.ico` 由 `tools/make-icon.ps1` 生成（把 `Ball.RenderBall()` 那套球面着色移植成离线绘制，尺寸 16/20/24/32/40/48/64/128/256，256 那张用 PNG 存），改配色改半径后重跑一次即可：
+
+```powershell
+pwsh -File tools/make-icon.ps1
 ```
 
 想验证它真的不依赖运行时：`link /dump /imports BouncingBall.exe` 里只有 `KERNEL32/USER32/GDI32/ADVAPI32/SHELL32/DWMAPI/WINMM` 和 UCRT 的 api-set，没有任何 `coreclr.dll` / `hostfxr.dll`。

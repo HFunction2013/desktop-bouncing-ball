@@ -4,6 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>ball.ico</ApplicationIcon>
     <AssemblyName>BouncingBall</AssemblyName>
     <RootNamespace>BouncingBall</RootNamespace>
     <Nullable>disable</Nullable>
