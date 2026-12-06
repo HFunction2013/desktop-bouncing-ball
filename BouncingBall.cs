@@ -23,7 +23,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace FloatingBall
+namespace BouncingBall
 {
     internal static class Native
     {
@@ -215,7 +215,73 @@ namespace FloatingBall
         public const int DWMWA_CLOAKED = 14;
     }
 
-    /// <summary>Append-only diagnostics log: %APPDATA%\FloatingBall\diagnostics.log</summary>
+    /// <summary>
+    /// Where the program keeps its files. Portable mode: if a settings.ini sits next to the exe it
+    /// wins and every file (settings, log, marker) stays in that folder. Otherwise everything lives
+    /// in %APPDATA%\BouncingBall.
+    /// </summary>
+    internal static class Paths
+    {
+        private static string _dir;
+        private static bool _portable;
+
+        public static string ExeDirectory
+        {
+            get
+            {
+                try
+                {
+                    string p = Environment.ProcessPath;
+                    if (!string.IsNullOrEmpty(p))
+                    {
+                        string d = Path.GetDirectoryName(p);
+                        if (!string.IsNullOrEmpty(d)) return d;
+                    }
+                }
+                catch { }
+                return AppContext.BaseDirectory;
+            }
+        }
+
+        private static void Probe()
+        {
+            if (_dir != null) return;
+            string exe = ExeDirectory;
+            if (File.Exists(Path.Combine(exe, "settings.ini")))
+            {
+                _dir = exe;
+                _portable = true;
+            }
+            else
+            {
+                _dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BouncingBall");
+                _portable = false;
+            }
+        }
+
+        public static bool Portable
+        {
+            get { Probe(); return _portable; }
+        }
+
+        public static string DataDir
+        {
+            get
+            {
+                Probe();
+                try { Directory.CreateDirectory(_dir); } catch { }
+                return _dir;
+            }
+        }
+
+        /// <summary>Absolute path of a file inside the data directory.</summary>
+        public static string InDataDir(string name)
+        {
+            return Path.Combine(DataDir, name);
+        }
+    }
+
+    /// <summary>Append-only diagnostics log, next to settings.ini.</summary>
     internal static class Log
     {
         private static readonly object Sync = new object();
@@ -227,9 +293,7 @@ namespace FloatingBall
             {
                 if (_path == null)
                 {
-                    string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FloatingBall");
-                    Directory.CreateDirectory(dir);
-                    _path = Path.Combine(dir, "diagnostics.log");
+                    _path = Paths.InDataDir("diagnostics.log");
                 }
                 return _path;
             }
@@ -258,10 +322,20 @@ namespace FloatingBall
         {
             get
             {
-                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FloatingBall");
-                Directory.CreateDirectory(dir);
-                return Path.Combine(dir, "settings.ini");
+                return Paths.InDataDir("settings.ini");
             }
+        }
+
+        /// <summary>Create the documented template on first run, so there is always a file to edit.</summary>
+        public static void EnsureFile()
+        {
+            try
+            {
+                if (File.Exists(FilePath)) return;
+                File.WriteAllLines(FilePath, TemplateLines(), new UTF8Encoding(false));
+                _stamp = CurrentStamp();
+            }
+            catch { }
         }
 
         private static string CurrentStamp()
@@ -500,6 +574,7 @@ namespace FloatingBall
                 return false;
             }
 
+            SettingsStore.EnsureFile();
             ApplySettings(SettingsStore.Load(), false);
 
             _wndProc = WndProc;
@@ -543,6 +618,7 @@ namespace FloatingBall
                 + "  monitors=" + _monitorWork.Count
                 + "  radius=" + _radius + " g=" + _gravity + " mRatio=" + _windowMassRatio
                 + " dpi=" + DpiScale());
+            Log.Write("DATA DIR: " + Paths.DataDir + "  (" + (Paths.Portable ? "portable" : "roaming") + ")");
             Log.Write("PREVIOUS RUN: " + LastRunMarker());
 
             ApplyWindow();
@@ -615,7 +691,7 @@ namespace FloatingBall
 
         private static string LastRunMarker()
         {
-            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FloatingBall", "run.marker");
+            string path = Paths.InDataDir("run.marker");
             try
             {
                 if (File.Exists(path)) return File.ReadAllText(path).Trim();
@@ -632,7 +708,7 @@ namespace FloatingBall
 
         private static void WriteRunMarker(string text)
         {
-            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FloatingBall", "run.marker");
+            string path = Paths.InDataDir("run.marker");
             try { File.WriteAllText(path, text); }
             catch { }
         }

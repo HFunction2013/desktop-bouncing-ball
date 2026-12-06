@@ -18,7 +18,7 @@ C# 写的纯 Win32 程序（只有 P/Invoke，没有 WinForms / WPF / System.Dra
 - **动量守恒**：每个 HWND 都被逐帧测速（矩形中心位移 + 时间加权平滑）。接触时按两体碰撞求解，窗口质量比可调；拖窗口撞球，球被打飞，窗口几乎不掉速。
 - **逐像素 alpha 的悬浮窗**：`UpdateLayeredWindow` + `WS_EX_LAYERED | TOOLWINDOW | TOPMOST | NOACTIVATE`，球体是代码逐像素算出来的（球面光照 + 高光 + 边缘光 + 投影），边缘抗锯齿、不抢焦点、球外透明区域鼠标直接点穿。
 - **拖动即暂停物理**：拖动时冻结物理、松手按最近 100 ms 的鼠标速度给初速度。
-- **托盘图标 + 托盘菜单**：暂停/继续、重力设置、重置位置、关于、退出；参数持久化到 `%APPDATA%\FloatingBall\settings.ini`。
+- **托盘图标 + 托盘菜单**：暂停/继续、重力设置、重置位置、关于、退出；参数存在 `settings.ini`（支持**便携模式**）。
 - **自愈**：球跑出屏幕会被拉回；每秒重声明 TOPMOST 防止被任务栏盖住；异常写日志而不是静默退出；单实例互斥，重复启动只弹提示。
 
 ## 运行
@@ -40,9 +40,18 @@ C# 写的纯 Win32 程序（只有 P/Invoke，没有 WinForms / WPF / System.Dra
 
 \[ v_{ball}' = \frac{(1 - e\,M)\,v_{ball} + (1+e)\,M\,v_{win}}{1+M} \]
 
+## 配置文件在哪
+
+程序启动时按这个顺序决定数据目录：
+
+1. **便携模式**：exe 同目录下存在 `settings.ini` → 就用这个目录，`settings.ini` / `diagnostics.log` / `run.marker` 全放在 exe 旁边，不写 AppData，可以整个目录放进 U 盘。
+2. 否则用 `%APPDATA%\BouncingBall\`。首次运行会自动生成一份带注释的 `settings.ini`。
+
+想切便携模式：把 exe 放进一个新目录，在它旁边建一个 `settings.ini`（内容照下面的表填），重启程序即可。
+
 ## 参数
 
-托盘只暴露重力；其余参数在配置文件中（`%APPDATA%\FloatingBall\settings.ini`）。**改完保存即生效**——程序每 0.25 秒检查文件是否变化，`radius` 变了会重建球体贴图，不需要重启。
+托盘只暴露重力；其余参数在配置文件里。**改完保存即生效**——程序每 0.25 秒检查文件是否变化，`radius` 变了会重建球体贴图，不需要重启。
 
 程序只在自己需要写的时候（托盘改重力）重写 `gravity` 这一行，注释和其他手改的值不会被覆盖。
 
@@ -83,7 +92,7 @@ dotnet publish -c Release -r win-x64
 
 ## 诊断
 
-`%APPDATA%\FloatingBall\diagnostics.log`：启动时的显示器/DPI、每 0.5 秒一次的位置/速度/窗口矩形/障碍数量、"球心处最上层窗口是谁"、看门狗触发、异常堆栈。`run.marker` 记录每次启动与正常退出。
+`diagnostics.log`（与 `settings.ini` 同目录）：启动时的显示器/DPI、每 0.5 秒一次的位置/速度/窗口矩形/障碍数量、"球心处最上层窗口是谁"、看门狗触发、异常堆栈。`run.marker` 记录每次启动与正常退出。
 
 ## 已知取舍
 
